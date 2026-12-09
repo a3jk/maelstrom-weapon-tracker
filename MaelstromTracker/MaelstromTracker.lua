@@ -349,6 +349,7 @@ local function BuildIcon()
             cd:SetAllPoints()
             cd:SetDrawEdge(false)
             cd:SetHideCountdownNumbers(true)
+            cd:SetReverse(true) -- start clear, darken as the buff runs out
             button:SetDurationCooldown(cd)
 
             local bar = MaxStackBar(button)

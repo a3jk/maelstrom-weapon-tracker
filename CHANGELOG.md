@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.4
+
+- The duration sweep on the icon now runs the right way: the icon starts in full color and darkens as the buff runs out.
+
 ## v1.2.3
 
 - Choose the font of the stack count in the settings (`/mwt`): Default, Friz Quadrata, Arial Narrow, Skurri or Morpheus.
