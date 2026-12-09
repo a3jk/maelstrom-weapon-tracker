@@ -201,6 +201,23 @@ local function PlayAlertSound(key)
     if id then pcall(PlaySound, id, "Master") end
 end
 
+---------------------------------------------------------------------------
+-- Stack count font
+---------------------------------------------------------------------------
+-- Fonts to choose from: { file, label }. "" keeps the game's number font.
+local FONTS = {
+    { "", "Default" },
+    { "Fonts\\FRIZQT__.TTF", "Friz Quadrata" },
+    { "Fonts\\ARIALN.TTF", "Arial Narrow" },
+    { "Fonts\\skurri.ttf", "Skurri" },
+    { "Fonts\\MORPHEUS.TTF", "Morpheus" },
+}
+
+local function FontLabel(file)
+    for _, e in ipairs(FONTS) do if e[1] == file then return e[2] end end
+    return file
+end
+
 -- When to play it. Aura data is secret in combat, and addon code must never
 -- hook the game-driven aura frames (that breaks their updates). Instead the
 -- sound plays when any of these turns on:
@@ -344,6 +361,8 @@ local function BuildIcon()
             overlay:SetFrameLevel(bar:GetFrameLevel() + 2)
             local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalHuge")
             count:SetPoint("CENTER")
+            native.count = count
+            native.countFont = { count:GetFont() } -- file, size, flags
             local fmt = CountFormatter()
             button:SetApplicationCount(count, fmt and { formatter = fmt } or nil)
         end,
@@ -404,10 +423,22 @@ local function ApplyLooks()
     end
 end
 
+-- Stack count font, keeping the game font's size and outline. Out of combat
+-- only; Update runs again on leaving combat.
+local function ApplyFont()
+    local count, base = native.count, native.countFont
+    if not count or not base or not base[1] or AurasLocked() then return end
+    local file = MaelstromTrackerDB and MaelstromTrackerDB.font or ""
+    if file == "" then file = base[1] end
+    local ok, set = pcall(count.SetFont, count, file, base[2], base[3])
+    if not ok or set == false then pcall(count.SetFont, count, base[1], base[2], base[3]) end
+end
+
 local DEFAULTS = { showEmpty = true, opacity = 1, glow = true, locked = false,
                    screenGlow = false, scale = 1,
                    screenDepth = 90, screenStrength = 0.55,
                    sound = "ALARM_CLOCK_WARNING_3", -- key from SOUNDS, "" = no sound
+                   font = "", -- file from FONTS, "" = the game's number font
                    glowColor = { r = 0.8, g = 1, b = 1 },
                    screenColor = { r = 0.8, g = 1, b = 1 } }
 local settingsOpen = false -- always show the icon while positioning in settings
@@ -465,6 +496,7 @@ local function Update()
     empty:SetShown(db.showEmpty or settingsOpen)
 
     if native.iconGlow then pcall(native.iconGlow.SetShown, native.iconGlow, db.glow) end
+    ApplyFont()
     if native.screenContainer then
         pcall(native.screenContainer.SetAuraSlotEnabled, native.screenContainer,
               "maelstromScreen", db.screenGlow)
@@ -522,7 +554,7 @@ local function CreateSettings()
         local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 2, 2)
     end
-    win:SetSize(500, 350)
+    win:SetSize(500, 400)
     win:SetPoint("CENTER")
     win:SetFrameStrata("HIGH") -- below the color picker (DIALOG)
     win:SetClampedToScreen(true)
@@ -649,32 +681,25 @@ local function CreateSettings()
 
     local function Looks(key) return function(v) MaelstromTrackerDB[key] = v; ApplyLooks() end end
 
-    -- Sound picker: a button that opens the list of sounds, plus a button to
-    -- play the chosen one.
-    local function SoundDropdown()
+    -- Dropdown: a button that opens a list of { key, label } entries.
+    -- onPick(key) runs after the choice is saved. Returns the button.
+    local function Dropdown(title, key, entries, labelOf, onPick)
         local label = win:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         label:SetPoint("TOPLEFT", x + 18, y - 6)
-        label:SetText("Sound at 5 stacks")
+        label:SetText(title)
 
         local btn = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
         btn:SetSize(170, 22)
         btn:SetPoint("TOPLEFT", x + 18, y - 24)
-        btn:SetText("None")
+        btn:SetText(" ") -- makes sure the button has its font string
         local btnText = btn:GetFontString()
         btnText:SetWidth(156)
         pcall(btnText.SetWordWrap, btnText, false)
 
-        local play = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
-        play:SetSize(46, 22)
-        play:SetPoint("LEFT", btn, "RIGHT", 4, 0)
-        play:SetText("Play")
-        play:SetScript("OnClick", function() PlayAlertSound(MaelstromTrackerDB.sound) end)
-
-        local function Refresh() btn:SetText(SoundLabel(MaelstromTrackerDB.sound)) end
+        local function Refresh() btn:SetText(labelOf(MaelstromTrackerDB[key])) end
         btn:HookScript("OnShow", Refresh)
 
         local ROW_H = 18
-        local entries = SoundList()
         local list = CreateFrame("Frame", nil, btn)
         list:SetFrameStrata("DIALOG")
         list:SetSize(190, #entries * ROW_H + 12)
@@ -708,8 +733,8 @@ local function CreateSettings()
             text:SetJustifyH("LEFT")
             text:SetText(e[2])
             row:SetScript("OnClick", function(self)
-                MaelstromTrackerDB.sound = self.key
-                PlayAlertSound(self.key)
+                MaelstromTrackerDB[key] = self.key
+                if onPick then onPick(self.key) end
                 Refresh()
                 list:Hide()
             end)
@@ -718,10 +743,21 @@ local function CreateSettings()
 
         btn:SetScript("OnClick", function()
             if list:IsShown() then list:Hide(); return end
-            for _, row in ipairs(rows) do row.sel:SetShown(row.key == MaelstromTrackerDB.sound) end
+            for _, row in ipairs(rows) do row.sel:SetShown(row.key == MaelstromTrackerDB[key]) end
             list:Show()
         end)
         y = y - 54
+        return btn
+    end
+
+    -- Sound picker, plus a button to play the chosen sound.
+    local function SoundDropdown()
+        local btn = Dropdown("Sound at 5 stacks", "sound", SoundList(), SoundLabel, PlayAlertSound)
+        local play = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
+        play:SetSize(46, 22)
+        play:SetPoint("LEFT", btn, "RIGHT", 4, 0)
+        play:SetText("Play")
+        play:SetScript("OnClick", function() PlayAlertSound(MaelstromTrackerDB.sound) end)
     end
 
     Column(0, "Icon")
@@ -731,6 +767,7 @@ local function CreateSettings()
     ColorSwatch("Glow color", "glowColor")
     Slider("Opacity: %d%%", "opacity", 0.1, 1, 0.05)
     Slider("Scale: %d%%", "scale", 0.5, 2.5, 0.05, SetScale)
+    Dropdown("Stack count font", "font", FONTS, FontLabel, Update)
 
     Column(250, "Screen edge glow")
     Checkbox("Enable at 5 stacks", "screenGlow")

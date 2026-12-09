@@ -16,6 +16,7 @@ Available on [CurseForge](https://www.curseforge.com/projects/1795373).
 - Sound alert at 5 stacks, chosen from a list of alert sounds (or none)
 - Drag the icon anywhere on screen, or lock it in place
 - Adjustable scale and opacity
+- Choice of font for the stack count
 - Custom colors for the icon glow and the screen glow
 - Adjustable screen glow depth and strength
 - Option to hide the icon when you have no stacks
@@ -25,7 +26,7 @@ Available on [CurseForge](https://www.curseforge.com/projects/1795373).
 
 Open the settings with `/mwt`.
 
-- **Icon:** show with no stacks, lock position, glow on/off, glow color, opacity and scale.
+- **Icon:** show with no stacks, lock position, glow on/off, glow color, opacity, scale and stack count font.
 - **Screen edge glow:** on/off, color, depth and strength.
 - **Sound at 5 stacks:** pick an alert sound from the list, or None. Play previews it.
 

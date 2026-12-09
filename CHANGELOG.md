@@ -2,6 +2,7 @@
 
 ## v1.2.3
 
+- Choose the font of the stack count in the settings (`/mwt`): Default, Friz Quadrata, Arial Narrow, Skurri or Morpheus.
 - New sounds from the game's Cooldown Manager alert list: Wolf Howl, Magic Shimmer, Shimmer Bell, Magic Chimes, Zippy Magic and Drum Splash. Dropped the less fitting UI sounds.
 - Alarm Clock 3 is the new default sound.
 - The 5-stack sound now matches the proc art by spell name (any rank or ID).
