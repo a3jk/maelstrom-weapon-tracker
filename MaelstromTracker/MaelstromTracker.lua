@@ -150,34 +150,42 @@ previewScreenBlink:SetScript("OnStop", function() previewScreen:SetAlpha(1) end)
 ---------------------------------------------------------------------------
 -- Sound at 5 stacks
 ---------------------------------------------------------------------------
--- Alert-style game sounds (SOUNDKIT keys) to choose from. Names the client
--- doesn't have are left out of the list.
+-- Sounds to choose from: { key, label, soundKitID }. Entries without an ID
+-- are SOUNDKIT keys and are left out when the client doesn't have them. The
+-- IDs are the magic and creature sounds from the Cooldown Manager's own
+-- alert sound list (Blizzard_CooldownViewer/CooldownViewerSoundAlertData.lua).
 local SOUNDS = {
+    { "ALARM_CLOCK_WARNING_3", "Alarm Clock 3" },
+    { "CDM_WAR3_WOLF_HOWL", "Wolf Howl", 316766 },
+    { "CDM_WAR3_MAGIC_SHIMMER", "Magic Shimmer", 316778 },
+    { "CDM_WAR3_SHIMMER_BELL", "Shimmer Bell", 316779 },
+    { "CDM_WAR2_MAGIC_CHIMES", "Magic Chimes", 316736 },
+    { "CDM_WAR2_ZIPPY_MAGIC", "Zippy Magic", 316737 },
+    { "CDM_WAR3_DRUM_SPLASH", "Drum Splash", 316768 },
     { "RAID_WARNING", "Raid Warning" },
     { "RAID_BOSS_EMOTE_WARNING", "Boss Emote Warning" },
-    { "UI_RAID_BOSS_WHISPER_WARNING", "Boss Whisper Warning" },
     { "READY_CHECK", "Ready Check" },
     { "ALARM_CLOCK_WARNING_1", "Alarm Clock 1" },
     { "ALARM_CLOCK_WARNING_2", "Alarm Clock 2" },
-    { "ALARM_CLOCK_WARNING_3", "Alarm Clock 3" },
     { "PVP_THROUGH_QUEUE", "Queue Ready" },
-    { "TELL_MESSAGE", "Whisper" },
     { "MAP_PING", "Map Ping" },
-    { "IG_PLAYER_INVITE", "Invite" },
-    { "IG_QUEST_LIST_COMPLETE", "Quest Complete" },
-    { "UI_BNET_TOAST", "Battle.net Toast" },
-    { "UI_EPICLOOT_TOAST", "Epic Loot" },
-    { "UI_LEGENDARY_LOOT_TOAST", "Legendary Loot" },
-    { "LOOT_WINDOW_COIN_SOUND", "Coins" },
-    { "IG_MAINMENU_OPTION_CHECKBOX_ON", "Click" },
 }
+
+local function SoundID(key)
+    if not key or key == "" then return nil end
+    for _, e in ipairs(SOUNDS) do
+        if e[1] == key and e[3] then return e[3] end
+    end
+    local id = SOUNDKIT and SOUNDKIT[key]
+    return type(id) == "number" and id or nil
+end
 
 local soundList -- { key, label } entries the client has, "None" first
 local function SoundList()
     if not soundList then
         soundList = { { "", "None" } }
         for _, e in ipairs(SOUNDS) do
-            if SOUNDKIT and type(SOUNDKIT[e[1]]) == "number" then soundList[#soundList + 1] = e end
+            if SoundID(e[1]) then soundList[#soundList + 1] = e end
         end
     end
     return soundList
@@ -188,26 +196,43 @@ local function SoundLabel(key)
     return key -- a sound picked in an older version
 end
 
-local function PlayAlertSound(name)
-    local id = name and name ~= "" and SOUNDKIT and SOUNDKIT[name]
+local function PlayAlertSound(key)
+    local id = SoundID(key)
     if id then pcall(PlaySound, id, "Master") end
 end
 
 -- When to play it. Aura data is secret in combat, and addon code must never
--- hook the game-driven aura frames (that breaks their updates). But at 5
--- stacks the game also fires its spell activation overlay events (the proc
--- art and the Lightning Bolt button glow), which addons may read in combat.
--- The sound plays when either of those turns on.
+-- hook the game-driven aura frames (that breaks their updates). Instead the
+-- sound plays when any of these turns on:
+--   * the spell activation overlay (the proc art) for Maelstrom Weapon;
+--   * the Lightning Bolt action button glow.
+-- Spells are matched by name too, so other ranks and IDs work.
 local alertState = { overlay = false, glows = {}, last = 0, log = false }
 local boltName -- Lightning Bolt, looked up on first use (spell data may load late)
 
-local function IsMaelstromID(id)
+local function IsMaelstromSpell(id)
+    if id == nil or IsSecret(id) then return false end
     for _, sid in ipairs(SPELL_IDS) do if id == sid then return true end end
-    return false
+    return buffName ~= nil and SpellName(id) == buffName
+end
+
+local function IsGlowSpell(id)
+    if id == nil or IsSecret(id) then return false end
+    boltName = boltName or SpellName(403)
+    return boltName ~= nil and SpellName(id) == boltName
 end
 
 local function AlertActive()
     return alertState.overlay or next(alertState.glows) ~= nil
+end
+
+local function MaybePlay(was)
+    if was or not AlertActive() then return end
+    local now = GetTime()
+    if now - alertState.last >= 1 then
+        alertState.last = now
+        PlayAlertSound(MaelstromTrackerDB and MaelstromTrackerDB.sound)
+    end
 end
 
 local alertFrame = CreateFrame("Frame")
@@ -216,28 +241,24 @@ for _, e in ipairs({ "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_
     pcall(alertFrame.RegisterEvent, alertFrame, e)
 end
 alertFrame:SetScript("OnEvent", function(_, event, spellID)
-    if IsSecret(spellID) then return end
+    local was = AlertActive()
+    if IsSecret(spellID) then
+        if alertState.log then print("|cff33ccffMaelstrom Tracker|r", event, "<secret>") end
+        return
+    end
     if alertState.log then
         print("|cff33ccffMaelstrom Tracker|r", event, tostring(spellID), spellID and SpellName(spellID) or "")
     end
-    local was = AlertActive()
     if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-        if IsMaelstromID(spellID) then alertState.overlay = true end
+        if IsMaelstromSpell(spellID) then alertState.overlay = true end
     elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-        if spellID == nil or IsMaelstromID(spellID) then alertState.overlay = false end
+        if spellID == nil or IsMaelstromSpell(spellID) then alertState.overlay = false end
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
-        boltName = boltName or SpellName(403)
-        if spellID and boltName and SpellName(spellID) == boltName then alertState.glows[spellID] = true end
+        if IsGlowSpell(spellID) then alertState.glows[spellID] = true end
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
         if spellID then alertState.glows[spellID] = nil end
     end
-    if not was and AlertActive() then
-        local now = GetTime()
-        if now - alertState.last >= 1 then
-            alertState.last = now
-            PlayAlertSound(MaelstromTrackerDB and MaelstromTrackerDB.sound)
-        end
-    end
+    MaybePlay(was)
 end)
 
 ---------------------------------------------------------------------------
@@ -386,7 +407,7 @@ end
 local DEFAULTS = { showEmpty = true, opacity = 1, glow = true, locked = false,
                    screenGlow = false, scale = 1,
                    screenDepth = 90, screenStrength = 0.55,
-                   sound = "RAID_WARNING", -- SOUNDKIT key, "" = no sound
+                   sound = "ALARM_CLOCK_WARNING_3", -- key from SOUNDS, "" = no sound
                    glowColor = { r = 0.8, g = 1, b = 1 },
                    screenColor = { r = 0.8, g = 1, b = 1 } }
 local settingsOpen = false -- always show the icon while positioning in settings

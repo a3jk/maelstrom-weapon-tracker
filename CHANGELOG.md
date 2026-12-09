@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.3
+
+- New sounds from the game's Cooldown Manager alert list: Wolf Howl, Magic Shimmer, Shimmer Bell, Magic Chimes, Zippy Magic and Drum Splash. Dropped the less fitting UI sounds.
+- Alarm Clock 3 is the new default sound.
+- The 5-stack sound now matches the proc art by spell name (any rank or ID).
+- `/mwt events` now also logs events whose spell ID is hidden from addons.
+
 ## v1.2.2
 
 - Sound at 5 stacks, chosen in the settings (`/mwt`) from a short list of alert sounds (raid warning, ready check, alarm clock and more), or None. A Play button previews it.
