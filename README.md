@@ -19,16 +19,16 @@ Available on [CurseForge](https://www.curseforge.com/projects/1795373).
 - Choice of font for the stack count
 - Custom colors for the icon glow and the screen glow
 - Adjustable screen glow depth and strength
-- Option to hide the icon when you have no stacks
+- Option to hide the icon when you have no stacks, or until you have 5
 - Only loads on shaman characters
 
 ## Usage
 
 Open the settings with `/mwt`.
 
-- **Icon:** show with no stacks, lock position, glow on/off, glow color, opacity, scale and stack count font.
+- **Icon:** show with no stacks, only show at 5 stacks, lock position, glow on/off, glow color, opacity, scale and stack count font.
 - **Screen edge glow:** on/off, color, depth and strength.
-- **Sound at 5 stacks:** pick an alert sound from the list, or None. Play previews it.
+- **Sound at 5 stacks:** pick an alert sound from the list, or None. Play previews it. It plays in combat when Lightning Bolt becomes instant, which is at 5 stacks with full Maelstrom Weapon talents.
 
 Drag the icon with the left mouse button to move it, unless it's locked.
 
@@ -37,7 +37,6 @@ Other commands:
 - `/mwt lock` / `/mwt unlock`
 - `/mwt reset` moves the icon back to its default position.
 - `/mwt debug` prints what the addon currently sees.
-- `/mwt events` toggles logging of the game's spell activation overlay events (what triggers the 5-stack sound).
 
 ## Notes
 

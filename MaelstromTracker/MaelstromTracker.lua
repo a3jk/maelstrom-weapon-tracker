@@ -7,7 +7,8 @@
 --   * the icon, the duration sweep and the stack count text;
 --   * an "application bar" with a minimum of 5 stacks, which the game hides
 --     below 5. The 5-stack glows are children of such bars, so they only show
---     at 5 stacks, in combat too.
+--     at 5 stacks, in combat too. For "only show at 5 stacks" the icon itself
+--     is a child of such a bar.
 -- Our own code only touches these widgets out of combat.
 
 local ADDON = ...
@@ -218,70 +219,48 @@ local function FontLabel(file)
     return file
 end
 
--- When to play it. Aura data is secret in combat, and addon code must never
--- hook the game-driven aura frames (that breaks their updates). Instead the
--- sound plays when any of these turns on:
---   * the spell activation overlay (the proc art) for Maelstrom Weapon;
---   * the Lightning Bolt action button glow.
--- Spells are matched by name too, so other ranks and IDs work.
-local alertState = { overlay = false, glows = {}, last = 0, log = false }
-local boltName -- Lightning Bolt, looked up on first use (spell data may load late)
+---------------------------------------------------------------------------
+-- 5-stack sound trigger
+---------------------------------------------------------------------------
+-- The game keeps the stack count, and whether the 5-stack bar is showing,
+-- secret in combat, and blocks addon scripts on the aura frames. Lightning
+-- Bolt's cast time is readable though, and Maelstrom Weapon makes it 0 (instant)
+-- at exactly 5 stacks. So play the sound when it drops to 0.
+local boltName -- looked up on first use (spell data may load late)
 
-local function IsMaelstromSpell(id)
-    if id == nil or IsSecret(id) then return false end
-    for _, sid in ipairs(SPELL_IDS) do if id == sid then return true end end
-    return buffName ~= nil and SpellName(id) == buffName
-end
-
-local function IsGlowSpell(id)
-    if id == nil or IsSecret(id) then return false end
+-- Cast time in ms, or nil if unknown.
+local function BoltCastTime()
     boltName = boltName or SpellName(403)
-    return boltName ~= nil and SpellName(id) == boltName
+    if not boltName then return nil end
+    -- Looking up by name gives the rank the player knows.
+    local ok, info = pcall(C_Spell.GetSpellInfo, boltName)
+    local cast = ok and info and info.castTime
+    if IsSecret(cast) or type(cast) ~= "number" then return nil end
+    return cast
 end
 
-local function AlertActive()
-    return alertState.overlay or next(alertState.glows) ~= nil
-end
-
-local function MaybePlay(was)
-    if was or not AlertActive() then return end
-    local now = GetTime()
-    if now - alertState.last >= 1 then
-        alertState.last = now
+local boltInstant -- nil until the first reading, so logging in never plays it
+local sinceCheck = 0
+local alertFrame = CreateFrame("Frame")
+alertFrame:SetScript("OnUpdate", function(_, elapsed)
+    sinceCheck = sinceCheck + elapsed
+    if sinceCheck < 0.1 then return end
+    sinceCheck = 0
+    local cast = BoltCastTime()
+    if not cast then return end
+    local instant = cast <= 0
+    if instant and boltInstant == false and InCombatLockdown() then
         PlayAlertSound(MaelstromTrackerDB and MaelstromTrackerDB.sound)
     end
-end
-
-local alertFrame = CreateFrame("Frame")
-for _, e in ipairs({ "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE",
-                     "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" }) do
-    pcall(alertFrame.RegisterEvent, alertFrame, e)
-end
-alertFrame:SetScript("OnEvent", function(_, event, spellID)
-    local was = AlertActive()
-    if IsSecret(spellID) then
-        if alertState.log then print("|cff33ccffMaelstrom Tracker|r", event, "<secret>") end
-        return
-    end
-    if alertState.log then
-        print("|cff33ccffMaelstrom Tracker|r", event, tostring(spellID), spellID and SpellName(spellID) or "")
-    end
-    if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-        if IsMaelstromSpell(spellID) then alertState.overlay = true end
-    elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-        if spellID == nil or IsMaelstromSpell(spellID) then alertState.overlay = false end
-    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
-        if IsGlowSpell(spellID) then alertState.glows[spellID] = true end
-    elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
-        if spellID then alertState.glows[spellID] = nil end
-    end
-    MaybePlay(was)
+    boltInstant = instant
 end)
 
 ---------------------------------------------------------------------------
 -- Game-driven display (Blizzard_AuraContainer)
 ---------------------------------------------------------------------------
-local native = { built = false } -- iconContainer, screenContainer, iconGlow, error
+-- icons: the normal icon and the one that only shows at 5 stacks, each
+-- { container, onlyMax, glow, count, countFont }. Also screenContainer, error.
+local native = { built = false, icons = {} }
 
 local function SpellSet()
     local set = {}
@@ -330,45 +309,52 @@ local function NewContainer(parent)
     return c
 end
 
-local function BuildIcon()
+-- onlyMax: put everything inside the 5-stack bar, so the whole icon only shows
+-- at 5 stacks. Widgets can't change parent once the game has them, so both
+-- variants are built and Update enables one of them.
+local function BuildIcon(onlyMax)
     local c = NewContainer(body)
+    local entry = { container = c, onlyMax = onlyMax }
     c:AddAuraSlot("maelstrom", "HELPFUL", {
         candidateFilters = { includeSpellIDs = SpellSet() },
         initializeFrame = function(button)
             button:ClearAllPoints()
             button:SetAllPoints(c)
             NoMouse(button)
-            Border(button)
+            local bar = MaxStackBar(button)
+            local parent = onlyMax and bar or button
+            Border(parent)
 
-            local icon = button:CreateTexture(nil, "ARTWORK")
+            local icon = parent:CreateTexture(nil, "ARTWORK")
             icon:SetAllPoints()
             icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             button:SetIcon(icon)
 
-            local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+            local cd = CreateFrame("Cooldown", nil, parent, "CooldownFrameTemplate")
             cd:SetAllPoints()
             cd:SetDrawEdge(false)
             cd:SetHideCountdownNumbers(true)
             cd:SetReverse(true) -- start clear, darken as the buff runs out
             button:SetDurationCooldown(cd)
 
-            local bar = MaxStackBar(button)
-            bar:SetFrameLevel(cd:GetFrameLevel() + 2)
-            native.iconGlow = IconGlow(bar)
-            Blink(native.iconGlow):Play() -- loops forever; only visible at 5 stacks
+            local glowFrame = CreateFrame("Frame", nil, bar)
+            glowFrame:SetAllPoints()
+            glowFrame:SetFrameLevel(cd:GetFrameLevel() + 2)
+            entry.glow = IconGlow(glowFrame)
+            Blink(entry.glow):Play() -- loops forever; only visible at 5 stacks
 
-            local overlay = CreateFrame("Frame", nil, button)
+            local overlay = CreateFrame("Frame", nil, parent)
             overlay:SetAllPoints()
-            overlay:SetFrameLevel(bar:GetFrameLevel() + 2)
+            overlay:SetFrameLevel(glowFrame:GetFrameLevel() + 2)
             local count = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalHuge")
             count:SetPoint("CENTER")
-            native.count = count
-            native.countFont = { count:GetFont() } -- file, size, flags
+            entry.count = count
+            entry.countFont = { count:GetFont() } -- file, size, flags
             local fmt = CountFormatter()
             button:SetApplicationCount(count, fmt and { formatter = fmt } or nil)
         end,
     })
-    native.iconContainer = c
+    native.icons[#native.icons + 1] = entry
 end
 
 local function BuildScreen()
@@ -399,7 +385,8 @@ end
 local function BuildNative()
     if native.built or AurasLocked() then return end
     native.built = true
-    local ok, err = pcall(BuildIcon)
+    local ok, err = pcall(BuildIcon, false)
+    if ok then ok, err = pcall(BuildIcon, true) end
     if ok then ok, err = pcall(BuildScreen) end
     if not ok then
         native.error = tostring(err)
@@ -427,15 +414,19 @@ end
 -- Stack count font, keeping the game font's size and outline. Out of combat
 -- only; Update runs again on leaving combat.
 local function ApplyFont()
-    local count, base = native.count, native.countFont
-    if not count or not base or not base[1] or AurasLocked() then return end
-    local file = MaelstromTrackerDB and MaelstromTrackerDB.font or ""
-    if file == "" then file = base[1] end
-    local ok, set = pcall(count.SetFont, count, file, base[2], base[3])
-    if not ok or set == false then pcall(count.SetFont, count, base[1], base[2], base[3]) end
+    if AurasLocked() then return end
+    for _, entry in ipairs(native.icons) do
+        local count, base = entry.count, entry.countFont
+        if count and base and base[1] then
+            local file = MaelstromTrackerDB and MaelstromTrackerDB.font or ""
+            if file == "" then file = base[1] end
+            local ok, set = pcall(count.SetFont, count, file, base[2], base[3])
+            if not ok or set == false then pcall(count.SetFont, count, base[1], base[2], base[3]) end
+        end
+    end
 end
 
-local DEFAULTS = { showEmpty = true, opacity = 1, glow = true, locked = false,
+local DEFAULTS = { showEmpty = true, onlyMax = false, opacity = 1, glow = true, locked = false,
                    screenGlow = false, scale = 1,
                    screenDepth = 90, screenStrength = 0.55,
                    sound = "ALARM_CLOCK_WARNING_3", -- key from SOUNDS, "" = no sound
@@ -494,9 +485,12 @@ local function Update()
     if aura and aura.icon and not IsSecret(aura.icon) then f.icon:SetTexture(aura.icon) end
 
     f:SetAlpha(db.opacity)
-    empty:SetShown(db.showEmpty or settingsOpen)
+    empty:SetShown((db.showEmpty and not db.onlyMax) or settingsOpen)
 
-    if native.iconGlow then pcall(native.iconGlow.SetShown, native.iconGlow, db.glow) end
+    for _, entry in ipairs(native.icons) do
+        pcall(entry.container.SetAuraSlotEnabled, entry.container, "maelstrom", entry.onlyMax == db.onlyMax)
+        if entry.glow then pcall(entry.glow.SetShown, entry.glow, db.glow) end
+    end
     ApplyFont()
     if native.screenContainer then
         pcall(native.screenContainer.SetAuraSlotEnabled, native.screenContainer,
@@ -555,7 +549,7 @@ local function CreateSettings()
         local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 2, 2)
     end
-    win:SetSize(500, 400)
+    win:SetSize(500, 430)
     win:SetPoint("CENTER")
     win:SetFrameStrata("HIGH") -- below the color picker (DIALOG)
     win:SetClampedToScreen(true)
@@ -763,6 +757,7 @@ local function CreateSettings()
 
     Column(0, "Icon")
     Checkbox("Show with no stacks", "showEmpty")
+    Checkbox("Only show at 5 stacks", "onlyMax")
     Checkbox("Lock position", "locked", SetLocked)
     Checkbox("Glow at 5 stacks", "glow")
     ColorSwatch("Glow color", "glowColor")
@@ -823,14 +818,11 @@ SlashCmdList.MAELSTROMTRACKER = function(msg)
         MaelstromTrackerDB.pos = nil
         RestorePosition()
         P("position reset.")
-    elseif msg == "events" then
-        alertState.log = not alertState.log
-        P("logging spell activation overlay events:", alertState.log and "on" or "off")
     elseif msg == "debug" then
         local a = ReadAura()
         P("debug")
         print("  in combat:", tostring(InCombatLockdown()), " auras secret:", tostring(AurasLocked()))
-        print("  5-stack alert: overlay=" .. tostring(alertState.overlay), "bolt glow=" .. tostring(next(alertState.glows) ~= nil))
+        print("  Lightning Bolt cast time:", tostring(BoltCastTime() or "unreadable"), "(sound plays when it drops to 0)")
         if a == nil then
             print("  aura (addon read): blocked by game")
         elseif a == false then
@@ -840,13 +832,14 @@ SlashCmdList.MAELSTROMTRACKER = function(msg)
         end
         if native.error then
             print("  game aura display: FAILED -", native.error)
-        elseif native.iconContainer then
-            local ok, n = pcall(native.iconContainer.GetAuraSlotFrame, native.iconContainer, "maelstrom")
+        elseif native.icons[1] then
+            local c = native.icons[1].container
+            local ok, n = pcall(c.GetAuraSlotFrame, c, "maelstrom")
             print("  game aura display: active, slot", ok and n and "ok" or "missing")
         else
             print("  game aura display: waiting to leave combat")
         end
     else
-        P("/mwt (settings) | lock | unlock | reset | debug | events")
+        P("/mwt (settings) | lock | unlock | reset | debug")
     end
 end

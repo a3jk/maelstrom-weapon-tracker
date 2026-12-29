@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0
+
+- New setting "Only show at 5 stacks" hides the icon until you have 5 stacks. Off by default.
+- Fixed: the 5-stack sound never played. It now plays when Lightning Bolt becomes instant, which happens at exactly 5 stacks and is something addons can read in combat.
+- `/mwt debug` shows Lightning Bolt's cast time. Removed `/mwt events`, which logged the old sound trigger.
+
 ## v1.2.4
 
 - The duration sweep on the icon now runs the right way: the icon starts in full color and darkens as the buff runs out.
