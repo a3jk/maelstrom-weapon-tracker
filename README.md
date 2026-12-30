@@ -13,7 +13,7 @@ Available on [CurseForge](https://www.curseforge.com/projects/1795373).
 - Shows your Maelstrom Weapon stack count, with a duration sweep
 - Blinking glow ring at 5 stacks
 - Optional glow around the edges of the screen at 5 stacks
-- Sound alert at 5 stacks, chosen from a list of alert sounds (or none)
+- Sound alert at 5 stacks, chosen from a list of alert sounds (can be turned off)
 - Drag the icon anywhere on screen, or lock it in place
 - Adjustable scale and opacity
 - Choice of font for the stack count
@@ -28,7 +28,7 @@ Open the settings with `/mwt`.
 
 - **Icon:** show with no stacks, only show at 5 stacks, lock position, glow on/off, glow color, opacity, scale and stack count font.
 - **Screen edge glow:** on/off, color, depth and strength.
-- **Sound at 5 stacks:** pick an alert sound from the list, or None. Play previews it. It plays in combat when Lightning Bolt becomes instant, which is at 5 stacks with full Maelstrom Weapon talents.
+- **Sound at 5 stacks:** on/off, and pick an alert sound from the list. Play previews it. It plays in combat when Lightning Bolt becomes instant, which is at 5 stacks with full Maelstrom Weapon talents.
 
 Drag the icon with the left mouse button to move it, unless it's locked.
 

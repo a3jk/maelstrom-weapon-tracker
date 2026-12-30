@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1
+
+- The 5-stack sound now has its own checkbox in the settings, "Sound at 5 stacks", instead of a "None" entry in the sound list. If you had picked None, the sound stays off.
+
 ## v1.3.0
 
 - New setting "Only show at 5 stacks" hides the icon until you have 5 stacks. Off by default.

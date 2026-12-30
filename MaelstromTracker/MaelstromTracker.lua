@@ -173,7 +173,7 @@ local SOUNDS = {
 }
 
 local function SoundID(key)
-    if not key or key == "" then return nil end
+    if not key then return nil end
     for _, e in ipairs(SOUNDS) do
         if e[1] == key and e[3] then return e[3] end
     end
@@ -181,10 +181,10 @@ local function SoundID(key)
     return type(id) == "number" and id or nil
 end
 
-local soundList -- { key, label } entries the client has, "None" first
+local soundList -- { key, label } entries the client has
 local function SoundList()
     if not soundList then
-        soundList = { { "", "None" } }
+        soundList = {}
         for _, e in ipairs(SOUNDS) do
             if SoundID(e[1]) then soundList[#soundList + 1] = e end
         end
@@ -250,7 +250,8 @@ alertFrame:SetScript("OnUpdate", function(_, elapsed)
     if not cast then return end
     local instant = cast <= 0
     if instant and boltInstant == false and InCombatLockdown() then
-        PlayAlertSound(MaelstromTrackerDB and MaelstromTrackerDB.sound)
+        local db = MaelstromTrackerDB
+        if db and db.soundEnabled then PlayAlertSound(db.sound) end
     end
     boltInstant = instant
 end)
@@ -429,7 +430,8 @@ end
 local DEFAULTS = { showEmpty = true, onlyMax = false, opacity = 1, glow = true, locked = false,
                    screenGlow = false, scale = 1,
                    screenDepth = 90, screenStrength = 0.55,
-                   sound = "ALARM_CLOCK_WARNING_3", -- key from SOUNDS, "" = no sound
+                   soundEnabled = true,
+                   sound = "ALARM_CLOCK_WARNING_3", -- key from SOUNDS
                    font = "", -- file from FONTS, "" = the game's number font
                    glowColor = { r = 0.8, g = 1, b = 1 },
                    screenColor = { r = 0.8, g = 1, b = 1 } }
@@ -516,6 +518,10 @@ f:SetScript("OnEvent", function(self, event, arg1)
         if arg1 ~= ADDON then return end
         MaelstromTrackerDB = MaelstromTrackerDB or {}
         MaelstromTrackerDB.calib = nil -- leftover from the old cast-time workaround
+        if MaelstromTrackerDB.sound == "" then -- "None" in v1.3.0 and older
+            MaelstromTrackerDB.sound = nil
+            MaelstromTrackerDB.soundEnabled = false
+        end
         for k, v in pairs(DEFAULTS) do
             if MaelstromTrackerDB[k] == nil then
                 MaelstromTrackerDB[k] = type(v) == "table" and CopyTable(v) or v
@@ -747,7 +753,7 @@ local function CreateSettings()
 
     -- Sound picker, plus a button to play the chosen sound.
     local function SoundDropdown()
-        local btn = Dropdown("Sound at 5 stacks", "sound", SoundList(), SoundLabel, PlayAlertSound)
+        local btn = Dropdown("Sound", "sound", SoundList(), SoundLabel, PlayAlertSound)
         local play = CreateFrame("Button", nil, win, "UIPanelButtonTemplate")
         play:SetSize(46, 22)
         play:SetPoint("LEFT", btn, "RIGHT", 4, 0)
@@ -770,6 +776,7 @@ local function CreateSettings()
     ColorSwatch("Color", "screenColor")
     Slider("Depth: %d px", "screenDepth", 20, 300, 5, Looks("screenDepth"), 1)
     Slider("Strength: %d%%", "screenStrength", 0.05, 1, 0.05, Looks("screenStrength"))
+    Checkbox("Sound at 5 stacks", "soundEnabled")
     SoundDropdown()
 
     local hint = win:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
